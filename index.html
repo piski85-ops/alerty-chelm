@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alerty Chełm — panel</title>
+<meta name="description" content="Panel wczesnego ostrzegania dla Chełma i powiatu chełmskiego. Źródła nieoficjalne — nie zastępuje alertu RCB ani syren.">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{color-scheme:dark;--bg:#0d1117;--card:#161b22;--card2:#1c232e;--text:#e6edf3;--muted:#9aa7b4;--border:#2b3542;--green:#2ea043;--yellow:#d29922;--red:#da3633;--gray:#6e7a88;--blue:#58a6ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.45}
+main{max-width:860px;margin:0 auto;padding:12px 12px 40px}
+h1{font-size:1.25rem;margin:6px 0 2px}
+.sub{color:var(--muted);font-size:.9rem;margin:0 0 12px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px;margin:12px 0}
+#statusCard{text-align:center;padding:20px 14px}
+#status{font-size:2.6rem;font-weight:800;letter-spacing:.02em;margin:0;line-height:1.1}
+.st-spokojnie{color:#3fb950}.st-uwaga{color:#e3b341}.st-alert{color:#f85149}.st-brak{color:#9aa7b4}
+#nearest{font-size:1.1rem;margin-top:6px}
+#reasons{text-align:left;margin:12px auto 0;max-width:640px;padding-left:20px;color:var(--text)}
+#reasons li{margin:4px 0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button{background:var(--card2);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:9px 14px;font-size:1rem;cursor:pointer}
+button:active{transform:translateY(1px)}
+button.primary{border-color:var(--blue);color:var(--blue)}
+.meta{color:var(--muted);font-size:.92rem;margin-top:8px}
+.warn{background:#3a2d10;border:1px solid var(--yellow);color:#f0d48a;border-radius:10px;padding:10px 12px;margin:12px 0;display:none}
+.danger{background:#3a1414;border:1px solid var(--red);color:#ffb4ae;border-radius:10px;padding:10px 12px;margin:12px 0}
+#map{height:380px;border-radius:12px;background:#11161d}
+@media(max-width:600px){#map{height:300px}#status{font-size:2.1rem}}
+.obj{border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin:8px 0;background:var(--card2)}
+.obj.old{opacity:.55}
+.obj .head{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-weight:700}
+.obj .det{color:var(--muted);font-size:.92rem;margin-top:4px}
+.badge{display:inline-block;border:1px solid var(--border);border-radius:999px;padding:1px 8px;font-size:.8rem;color:var(--muted);margin-left:6px;vertical-align:middle}
+.badge.conf{color:#3fb950;border-color:var(--green)}
+.badge.unconf{color:#e3b341;border-color:var(--yellow)}
+table{width:100%;border-collapse:collapse;font-size:.95rem}
+td,th{padding:6px 4px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
+.ok{color:#3fb950}.bad{color:#f85149}.dim{color:var(--muted)}
+h2{font-size:1.1rem;margin:4px 0 10px}
+.legend{font-size:.9rem;color:var(--muted)}
+.arrow{font-size:20px;line-height:1;text-align:center;text-shadow:0 0 3px #000}
+footer{color:var(--muted);font-size:.88rem;margin-top:20px}
+a{color:var(--blue)}
+.setup{background:#0f2233;border:1px solid var(--blue);color:#cfe6ff;border-radius:12px;padding:14px 16px;margin:12px 0}
+.setup code{background:#0b1622;padding:2px 6px;border-radius:6px;font-size:.9em}
+</style>
+</head>
+<body>
+<main>
+<h1>Alerty Chełm — panel</h1>
+<p class="sub">Chełm i powiat chełmski, woj. lubelskie. Dane pobierane bezpośrednio w Twojej przeglądarce z publicznych źródeł.</p>
+
+<div class="danger"><strong>Źródła nieoficjalne.</strong> Ten panel korzysta z publicznych agregatorów (mapa.ua, NEPTUN, AirAlerts, Strażnik) i <strong>nie zastępuje alertu RCB ani syren alarmowych</strong>. Pozycje obiektów są modelowane z meldunków i mogą być niedokładne lub opóźnione. Reaguj przede wszystkim na alert RCB i sygnały alarmowe.</div>
+
+<div id="fileWarn" class="setup" style="display:none">
+<strong>⚠️ Otwierasz plik bezpośrednio z dysku (<code>file://</code>).</strong> W Chrome panel zwykle działa także tak, ale niektóre przeglądarki i podglądy w aplikacjach blokują pobieranie danych z sieci — jeśli źródła poniżej pokazują „niedostępne”, to właśnie to.<br><br>
+<strong>Co wtedy zrobić:</strong> otwórz plik w Chrome <em>albo</em> wgraj go na darmowy hosting (GitHub Pages, Netlify, Cloudflare Pages), <em>albo</em> uruchom lokalny serwer w folderze z plikiem:<br>
+<code>python -m http.server 8000</code> i wejdź na <code>http://localhost:8000</code>.
+</div>
+
+<section class="card" id="statusCard">
+<p id="status" class="st-brak">ŁADOWANIE…</p>
+<div id="nearest">Pobieram dane ze źródeł…</div>
+<ul id="reasons"></ul>
+<div class="meta" id="updated">Ostatnia aktualizacja: —</div>
+<div class="row" style="justify-content:center;margin-top:12px">
+<button id="refreshBtn" class="primary" type="button">Odśwież</button>
+<button id="soundBtn" type="button">Dźwięk: wł.</button>
+<button id="testBtn" type="button">Test dźwięku</button>
+</div>
+</section>
+
+<div class="warn" id="staleWarn"></div>
+
+<section class="card">
+<h2>Mapa</h2>
+<div id="map"></div>
+<p class="legend" id="mapNote">Strzałka pokazuje kurs obiektu. Kolor mocny = potwierdzony przez ≥2 źródła, blady = jedno źródło, szary = stary meldunek (&gt;30 min). Pierścienie: 150 i 300 km od Chełma.</p>
+</section>
+
+<section class="card">
+<h2>Najbliższe obiekty (świeży meldunek)</h2>
+<div id="objects"><p class="dim">Brak danych.</p></div>
+<h2 style="margin-top:18px">Stare meldunki (&gt;30 min, nie podnoszą statusu)</h2>
+<div id="oldObjects"><p class="dim">Brak.</p></div>
+</section>
+
+<section class="card">
+<h2>RCB i punkty Strażnika</h2>
+<div id="rcb"><p class="dim">Brak danych.</p></div>
+</section>
+
+<section class="card">
+<h2>Rosja — komunikaty kontekstowe (kartabpla.ru)</h2>
+<div id="karta"><p class="dim">Brak danych. Źródło nieoficjalne, może zawierać propagandę; nie wpływa na status Chełma.</p></div>
+</section>
+
+<section class="card">
+<h2>Źródła</h2>
+<table><thead><tr><th>Źródło</th><th>Stan</th><th>Ostatnie pobranie</th></tr></thead><tbody id="sources"></tbody></table>
+<p class="legend">Odświeżanie co minutę (Strażnik co 2 minuty — duży plik). Dane: <a href="https://www.mapa.ua" target="_blank" rel="noopener">mapa.ua</a>, <a href="https://neptun.in.ua" target="_blank" rel="noopener">NEPTUN</a>, <a href="https://airalerts.live" target="_blank" rel="noopener">AirAlerts</a>, <a href="https://straznik.eu" target="_blank" rel="noopener">Strażnik</a>, <a href="https://kartabpla.ru" target="_blank" rel="noopener">kartabpla.ru</a>. Panel nie zbiera żadnych danych o Tobie.</p>
+<p class="legend">Kanał pobrania: <strong>direct</strong> = dane prosto ze źródła (preferowane). Jeśli bezpośrednie pobranie się nie uda, panel próbuje przez publiczne proxy CORS (allorigins, codetabs) — dane przechodzą wtedy przez cudzy serwer, mogą być opóźnione i mniej wiarygodne; w tabeli widać, którym kanałem pobrano każde źródło.</p>
+</section>
+
+<footer>Status SPOKOJNIE pokazuje się tylko na świeżych danych (≤10 min). Przy starszych lub niedostępnych źródłach panel pokazuje BRAK DANYCH zamiast fałszywego spokoju. Szacunki toru to proste przedłużenie kursu — obiekty zmieniają kierunek, więc traktuj je jako orientacyjne, z dużym marginesem błędu.</footer>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+"use strict";
+var CHELM={lat:51.14,lon:23.47};
+var FRESH_MS=30*60*1000;
+var CRITICAL_MS=10*60*1000;
+var ENDPOINTS={
+  mapa:"https://www.mapa.ua/api/v1/current",
+  neptun:"https://neptun.in.ua/api/v1/threats",
+  airalerts:"https://airalerts.live/api/live",
+  straznik:"https://straznik.eu/api/history/bundle",
+  karta:"https://kartabpla.ru/api/v1/state"
+};
+var SOURCE_NAMES={mapa:"mapa.ua (obiekty)",neptun:"NEPTUN (obiekty)",airalerts:"AirAlerts (obiekty)",straznik:"Strażnik (RCB + punkty)",karta:"kartabpla.ru (kontekst RU)"};
+var BORDER=[[52.05,23.55],[51.75,23.65],[51.45,23.75],[51.16,23.81],[50.95,23.85],[50.80,23.89],[50.55,23.95],[50.35,23.75],[50.15,23.55],[49.95,23.35]];
+var KIND_PL={
+  drone_piston:"Dron tłokowy (Shahed)",drone_jet:"Dron odrzutowy",drone:"Dron",uav:"Dron",fpv:"Dron FPV",recon:"Dron rozpoznawczy",
+  missile_cruise:"Pocisk manewrujący",missile_ballistic:"Pocisk balistyczny",ballistic:"Pocisk balistyczny",missile:"Pocisk",
+  kab:"Bomba szybująca (KAB)",aircraft:"Samolot",helicopter:"Śmigłowiec",balloon:"Balon",unknown:"Obiekt nieznany"
+};
+function kindPl(k){return KIND_PL[k]||("Obiekt ("+k+")");}
+
+/* ===== Geometria ===== */
+function rad(d){return d*Math.PI/180;}
+function distKm(aLat,aLon,bLat,bLon){
+  var R=6371,dLat=rad(bLat-aLat),dLon=rad(bLon-aLon);
+  var h=Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(rad(aLat))*Math.cos(rad(bLat))*Math.sin(dLon/2)*Math.sin(dLon/2);
+  return 2*R*Math.asin(Math.min(1,Math.sqrt(h)));
+}
+function toXY(lat,lon){return {x:(lon-CHELM.lon)*111.32*Math.cos(rad(CHELM.lat)),y:(lat-CHELM.lat)*110.57};}
+function segDistKm(px,py,ax,ay,bx,by){
+  var dx=bx-ax,dy=by-ay,L=dx*dx+dy*dy;
+  var t=L?Math.max(0,Math.min(1,((px-ax)*dx+(py-ay)*dy)/L)):0;
+  var cx=ax+t*dx,cy=ay+t*dy;return Math.hypot(px-cx,py-cy);
+}
+function borderDistKm(lat,lon){
+  var p=toXY(lat,lon),best=1e9;
+  for(var i=0;i<BORDER.length-1;i++){
+    var a=toXY(BORDER[i][0],BORDER[i][1]),b=toXY(BORDER[i+1][0],BORDER[i+1][1]);
+    best=Math.min(best,segDistKm(p.x,p.y,a.x,a.y,b.x,b.y));
+  }
+  return best;
+}
+function trackEstimate(o){
+  var res={closestKm:null,etaClosestMin:null,etaBorderMin:null,approaching:false};
+  if(o.heading==null||isNaN(o.heading))return res;
+  var p=toXY(o.lat,o.lon);
+  var vx=Math.sin(rad(o.heading)),vy=Math.cos(rad(o.heading));
+  var t=-(p.x*vx+p.y*vy);
+  if(t>0){
+    var cx=p.x+vx*t,cy=p.y+vy*t;
+    res.closestKm=Math.hypot(cx,cy);
+    res.approaching=true;
+    if(o.speed)res.etaClosestMin=t/o.speed*60;
+  }else{
+    res.closestKm=Math.hypot(p.x,p.y);
+  }
+  var bestT=null;
+  for(var i=0;i<BORDER.length-1;i++){
+    var a=toXY(BORDER[i][0],BORDER[i][1]),b=toXY(BORDER[i+1][0],BORDER[i+1][1]);
+    var ex=b.x-a.x,ey=b.y-a.y,den=vx*ey-vy*ex;
+    if(Math.abs(den)<1e-9)continue;
+    var tt=((a.x-p.x)*ey-(a.y-p.y)*ex)/den;
+    var uu=((a.x-p.x)*vy-(a.y-p.y)*vx)/den;
+    if(tt>0&&uu>=0&&uu<=1&&(bestT==null||tt<bestT))bestT=tt;
+  }
+  if(bestT!=null&&o.speed)res.etaBorderMin=bestT/o.speed*60;
+  res.borderKm=borderDistKm(o.lat,o.lon);
+  return res;
+}
+
+/* ===== Bezpieczny parser trail (wykrywa format) ===== */
+function isInRegion(lat,lon){return lat>=47&&lat<=54&&lon>=21&&lon<=41;}
+function parseTrail(pts){
+  if(!Array.isArray(pts))return [];
+  var out=[];
+  for(var i=0;i<pts.length;i++){
+    var p=pts[i],lat,lon;
+    if(Array.isArray(p)&&p.length>=2){
+      var a=p[0],b=p[1];
+      /* preferuj [lat,lon] jeśli pasuje do regionu */
+      if(isInRegion(a,b)){lat=a;lon=b;}
+      else if(isInRegion(b,a)){lat=b;lon=a;}
+      else continue;
+    }else if(p&&typeof p==="object"){
+      if(p.lat==null||p.lon==null)continue;
+      lat=p.lat;lon=p.lon;
+    }else continue;
+    out.push([lat,lon]);
+  }
+  return out;
+}
+
+/* ===== Parsery ===== */
+function parseMapa(json){
+  var out=[];
+  (json.objects||[]).forEach(function(o){
+    if(o.status!=="active"||o.lat==null||o.lon==null)return;
+    out.push({source:"mapa",kind:o.kind||"unknown",lat:o.lat,lon:o.lon,
+      heading:(o.heading==null?null:o.heading),speed:o.speed_kmh||null,
+      lastSeen:(o.last_seen||0)*1000,title:o.title||"",trail:parseTrail(o.trail||[])});
+  });
+  return {objects:out,dataTime:(json.ts?json.ts*1000:Date.now())};
+}
+function parseNeptun(json){
+  var out=[];
+  (json.threats||[]).forEach(function(t){
+    if(t.status&&t.status!=="active")return;
+    if(t.lat==null||t.lon==null)return;
+    out.push({source:"neptun",kind:t.type||"unknown",lat:t.lat,lon:t.lon,
+      heading:(t.heading==null?null:t.heading),speed:null,
+      lastSeen:Date.parse(t.updatedAt||t.confirmedAt||"")||0,
+      title:t.title||"",trail:parseTrail(t.trail||[])});
+  });
+  return {objects:out,dataTime:Date.parse(json.serverTime||"")||Date.now()};
+}
+function parseAirAlerts(json){
+  var out=[];
+  (json.tracks||[]).forEach(function(t){
+    if(t.lat==null||t.lng==null)return;
+    out.push({source:"airalerts",kind:t.category||"unknown",lat:t.lat,lon:t.lng,
+      heading:(t.headingDeg==null?null:t.headingDeg),speed:t.speedKmh||null,
+      lastSeen:Date.parse(t.observedAt||t.sourceAt||"")||0,
+      title:t.label||"",trail:parseTrail(t.trail||[])});
+  });
+  return {objects:out,dataTime:Date.parse(json.at||"")||Date.now()};
+}
+function parseStraznik(json){
+  var signals=(json.signals||[]).slice().sort(function(a,b){return Date.parse(a.ts)-Date.parse(b.ts);});
+  var rcb=null;
+  signals.forEach(function(s){if(s.source==="rcb"&&s.voivodeship==="lubelskie")rcb=s;});
+  var rcbActive=!!rcb&&/alert/.test(rcb.event_type||"");
+  var snaps=json.snaps||[],last=snaps[snaps.length-1]||{};
+  var pkt=last.powiaty_pkt||{};
+  return {
+    rcbActive:rcbActive,rcbTitle:rcb?rcb.title:"",rcbTime:rcb?Date.parse(rcb.ts):null,
+    pktPowiat:(pkt["0603"]==null?null:pkt["0603"]),
+    pktMiasto:(pkt["0662"]==null?null:pkt["0662"]),
+    dataTime:Date.parse(last.ts||"")||Date.now()
+  };
+}
+var KARTA_REGIONS=["Брянск","Курск","Белгород","Смоленск","Брянская","Курская","Белгородская","Смоленская"];
+function parseKarta(json){
+  var zones=(json.zones||[]).filter(function(z){
+    var r=(z.region||"")+" "+(z.name||"");
+    return KARTA_REGIONS.some(function(k){return r.indexOf(k)>=0;});
+  });
+  return {zones:zones.slice(0,12),total:zones.length,dataTime:Date.parse(json.updated_at||json.generated_at||"")||Date.now()};
+}
+
+/* ===== Klastrowanie ===== */
+function clusterObjects(objects,now){
+  var sorted=objects.slice().sort(function(a,b){return distKm(CHELM.lat,CHELM.lon,a.lat,a.lon)-distKm(CHELM.lat,CHELM.lon,b.lat,b.lon);});
+  var clusters=[];
+  sorted.forEach(function(o){
+    var found=null;
+    for(var i=0;i<clusters.length;i++){
+      if(distKm(clusters[i].lat,clusters[i].lon,o.lat,o.lon)<=25){found=clusters[i];break;}
+    }
+    if(!found){
+      found={lat:o.lat,lon:o.lon,kind:o.kind,heading:o.heading,speed:o.speed,lastSeen:o.lastSeen,
+             title:o.title,trail:o.trail,sources:[],members:[]};
+      clusters.push(found);
+    }
+    found.members.push(o);
+    if(found.sources.indexOf(o.source)<0)found.sources.push(o.source);
+    if(o.lastSeen>found.lastSeen){
+      found.lat=o.lat;found.lon=o.lon;found.kind=o.kind;found.lastSeen=o.lastSeen;
+      if(o.heading!=null)found.heading=o.heading;
+      if(o.speed)found.speed=o.speed;
+      if(o.title)found.title=o.title;
+      if(o.trail&&o.trail.length)found.trail=o.trail;
+    }
+    if(found.heading==null&&o.heading!=null)found.heading=o.heading;
+    if(!found.speed&&o.speed)found.speed=o.speed;
+  });
+  clusters.forEach(function(c){
+    c.distKm=distKm(CHELM.lat,CHELM.lon,c.lat,c.lon);
+    c.ageMs=now-c.lastSeen;
+    c.fresh=c.ageMs<=FRESH_MS;
+    c.confirmed=c.sources.length>=2;
+    c.track=trackEstimate(c);
+  });
+  clusters.sort(function(a,b){return a.distKm-b.distKm;});
+  return clusters;
+}
+
+/* ===== Status ===== */
+function computeStatus(state,now){
+  var reasons=[],level=0;
+  var fresh=state.clusters.filter(function(c){return c.fresh;});
+  var old=state.clusters.filter(function(c){return !c.fresh;});
+  var sz=state.straznik;
+  if(sz&&sz.rcbActive){level=2;reasons.push("Aktywny alert RCB dla woj. lubelskiego"+(sz.rcbTime?" (od "+fmtTime(sz.rcbTime)+")":"")+". Reaguj na sygnały alarmowe.");}
+  var pkt=sz?Math.max(sz.pktPowiat||0,sz.pktMiasto||0):null;
+  if(pkt!=null&&pkt>=4){level=2;reasons.push("Strażnik: "+pkt.toFixed(1)+" pkt dla Chełma/powiatu (poziom czerwony, próg 4).");}
+  else if(pkt!=null&&pkt>=2){level=Math.max(level,1);reasons.push("Strażnik: "+pkt.toFixed(1)+" pkt dla Chełma/powiatu (poziom żółty, próg 2).");}
+  fresh.forEach(function(c){
+    var toward=c.track.approaching&&c.track.closestKm!=null&&c.track.closestKm<=80;
+    if(c.distKm<=100||(c.distKm<=150&&toward)){
+      level=2;reasons.push(kindPl(c.kind)+" "+Math.round(c.distKm)+" km od Chełma"+(c.heading!=null?", kurs "+Math.round(c.heading)+"°":"")+(c.track.etaBorderMin!=null?"; szac. do granicy ok. "+Math.round(c.track.etaBorderMin)+" min (orientacyjnie)":"")+".");
+    }else if(c.distKm<=200||(c.distKm<=300&&c.track.approaching&&c.track.closestKm!=null&&c.track.closestKm<=150)){
+      level=Math.max(level,1);reasons.push(kindPl(c.kind)+" "+Math.round(c.distKm)+" km od Chełma"+(c.heading!=null?", kurs "+Math.round(c.heading)+"°":"")+".");
+    }
+  });
+  var objSources=["mapa","neptun","airalerts"];
+  var freshSources=objSources.filter(function(k){
+    var s=state.sources[k];
+    return s&&s.ok&&s.dataTime&&(now-s.dataTime)<=CRITICAL_MS;
+  });
+  var dataFresh=freshSources.length>0;
+  var status;
+  if(level===2)status="ALERT";
+  else if(level===1)status="UWAGA";
+  else if(!dataFresh)status="BRAK DANYCH";
+  else status="SPOKOJNIE";
+  if(status==="BRAK DANYCH"){
+    reasons.unshift("Nie pokazuję SPOKOJNIE bez świeżych danych: żadne źródło obiektów nie ma danych z ostatnich 10 minut. Sprawdź połączenie i polegaj na alercie RCB oraz syrenach.");
+  }
+  if((status==="ALERT"||status==="UWAGA")&&!dataFresh){
+    reasons.push("Uwaga: dane obiektów są nieświeże lub niedostępne — status oparty na pozostałych sygnałach.");
+  }
+  if(status==="SPOKOJNIE"){
+    if(fresh.length)reasons.push("Najbliższy świeży obiekt: "+Math.round(fresh[0].distKm)+" km od Chełma.");
+    else reasons.push("Brak obiektów ze świeżym meldunkiem w danych agregatorów.");
+    if(sz&&!sz.rcbActive)reasons.push("Brak aktywnego alertu RCB dla woj. lubelskiego.");
+    if(freshSources.length<2)reasons.push("Działa tylko "+freshSources.length+" z 3 źródeł obiektów — weryfikacja krzyżowa ograniczona.");
+  }
+  if(old.length)reasons.push("Pominięto w statusie "+old.length+" obiekt(ów) ze starym meldunkiem (>30 min) — na liście oznaczone jako STARY MELDUNEK.");
+  return {status:status,level:level,reasons:reasons,fresh:fresh,old:old,freshSources:freshSources};
+}
+
+/* ===== Formatowanie ===== */
+function fmtTime(ms){if(!ms)return "—";return new Date(ms).toLocaleTimeString("pl-PL",{hour:"2-digit",minute:"2-digit",second:"2-digit"});}
+function fmtAge(ms){
+  if(ms==null||isNaN(ms))return "—";
+  var s=Math.max(0,Math.round(ms/1000));
+  if(s<60)return s+" s temu";
+  var m=Math.round(s/60);
+  if(m<60)return m+" min temu";
+  var h=Math.floor(m/60);return h+" h "+(m%60)+" min temu";
+}
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+
+if(typeof module!=="undefined"&&module.exports){
+  module.exports={CHELM:CHELM,ENDPOINTS:ENDPOINTS,distKm:distKm,borderDistKm:borderDistKm,trackEstimate:trackEstimate,
+    parseMapa:parseMapa,parseNeptun:parseNeptun,parseAirAlerts:parseAirAlerts,parseStraznik:parseStraznik,parseKarta:parseKarta,
+    clusterObjects:clusterObjects,computeStatus:computeStatus};
+}
+
+/* ===== UI (tylko przeglądarka) ===== */
+if(typeof document!=="undefined"){
+(function(){
+  var state={sources:{},clusters:[],straznik:null,karta:null,lastFetchAt:null};
+  ["mapa","neptun","airalerts","straznik","karta"].forEach(function(k){
+    state.sources[k]={ok:false,fetchedAt:null,dataTime:null,error:"jeszcze nie pobrano",objects:[],via:null};
+  });
+  var prevStatus=null,soundOn=true,audioCtx=null;
+  try{soundOn=localStorage.getItem("alerty-chelm-sound")!=="off";}catch(e){}
+  var $=function(id){return document.getElementById(id);};
+
+  /* Wykryj file:// i pokaż instrukcję */
+  if(location.protocol==="file:"){
+    $("fileWarn").style.display="block";
+  }
+
+  var map=null,layer=null;
+  try{
+    if(typeof L!=="undefined"){
+      map=L.map("map").setView([51.3,24.6],7);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:12,attribution:"© OpenStreetMap"}).addTo(map);
+      L.marker([CHELM.lat,CHELM.lon]).addTo(map).bindPopup("Chełm");
+      L.circle([CHELM.lat,CHELM.lon],{radius:150000,color:"#d29922",weight:1,fill:false}).addTo(map);
+      L.circle([CHELM.lat,CHELM.lon],{radius:300000,color:"#58a6ff",weight:1,fill:false}).addTo(map);
+      L.polyline(BORDER,{color:"#e6edf3",weight:2,dashArray:"6 4"}).addTo(map).bindPopup("Granica PL–UA (przybliżenie)");
+      layer=L.layerGroup().addTo(map);
+    }else{
+      $("mapNote").textContent="Mapa niedostępna — status i lista poniżej działają normalnie.";
+      $("map").style.display="none";
+    }
+  }catch(e){map=null;$("map").style.display="none";}
+
+  function beep(n){
+    if(!soundOn)return;
+    try{
+      audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
+      if(audioCtx.state==="suspended")audioCtx.resume();
+      for(var i=0;i<n;i++){
+        var o=audioCtx.createOscillator(),g=audioCtx.createGain();
+        o.frequency.value=880;o.type="sine";
+        g.gain.setValueAtTime(0.001,audioCtx.currentTime+i*0.35);
+        g.gain.exponentialRampToValueAtTime(0.25,audioCtx.currentTime+i*0.35+0.03);
+        g.gain.exponentialRampToValueAtTime(0.001,audioCtx.currentTime+i*0.35+0.3);
+        o.connect(g);g.connect(audioCtx.destination);
+        o.start(audioCtx.currentTime+i*0.35);o.stop(audioCtx.currentTime+i*0.35+0.32);
+      }
+    }catch(e){}
+  }
+  function updateSoundBtn(){$("soundBtn").textContent="Dźwięk: "+(soundOn?"wł.":"wył.");}
+  $("soundBtn").addEventListener("click",function(){
+    soundOn=!soundOn;updateSoundBtn();
+    try{localStorage.setItem("alerty-chelm-sound",soundOn?"on":"off");}catch(e){}
+    if(soundOn)beep(1);
+  });
+  $("testBtn").addEventListener("click",function(){var was=soundOn;soundOn=true;beep(2);soundOn=was;});
+  updateSoundBtn();
+
+  /* ===== Warstwa sieci: direct + fallback przez proxy CORS ===== */
+  /* corsproxy.io usunięte: od 2026 wymaga klucza API (zwraca HTTP 403 dla anonimowych zapytań).
+     allorigins/codetabs zostają jako ostatnia deska ratunku, z krótszym timeoutem. */
+  var PROXIES=[
+    {name:"direct",build:function(u){return u;}},
+    {name:"allorigins",build:function(u){return "https://api.allorigins.win/raw?url="+encodeURIComponent(u);}},
+    {name:"codetabs",build:function(u){return "https://api.codetabs.com/v1/proxy?quest="+encodeURIComponent(u);}}
+  ];
+
+  function fetchOnce(url,timeoutMs){
+    var ctrl=("AbortController" in window)?new AbortController():null;
+    var timer=ctrl?setTimeout(function(){ctrl.abort();},timeoutMs||15000):null;
+    var sep=url.indexOf("?")>=0?"&":"?";
+    return fetch(url+sep+"_="+Date.now(),{mode:"cors",credentials:"omit",cache:"no-store",signal:ctrl?ctrl.signal:undefined})
+      .then(function(r){
+        if(timer)clearTimeout(timer);
+        if(!r.ok)throw new Error("HTTP "+r.status);
+        return r.json();
+      })
+      .catch(function(e){if(timer)clearTimeout(timer);throw e;});
+  }
+
+  /* Próbuje kolejno: direct → allorigins → codetabs */
+  function fetchJsonWithFallback(url,directTimeoutMs,proxyTimeoutMs){
+    var errors=[];
+    function tryNext(i){
+      if(i>=PROXIES.length){
+        var err=new Error("wszystkie proxy zawiodły ("+errors.join("; ")+")");
+        err.attempts=errors;
+        return Promise.reject(err);
+      }
+      var p=PROXIES[i];
+      var target=p.build(url);
+      return fetchOnce(target,i===0?directTimeoutMs:proxyTimeoutMs).then(function(json){
+        return {json:json,via:p.name};
+      }).catch(function(e){
+        errors.push(p.name+": "+(e&&e.message?e.message:"błąd"));
+        return tryNext(i+1);
+      });
+    }
+    return tryNext(0);
+  }
+
+  var PARSERS={mapa:parseMapa,neptun:parseNeptun,airalerts:parseAirAlerts,straznik:parseStraznik,karta:parseKarta};
+  function fetchSource(key){
+    var directTimeout=key==="straznik"?40000:12000;
+    var proxyTimeout=key==="straznik"?20000:10000;
+    return fetchJsonWithFallback(ENDPOINTS[key],directTimeout,proxyTimeout).then(function(res){
+      var parsed=PARSERS[key](res.json);
+      var s=state.sources[key];
+      s.ok=true;s.fetchedAt=Date.now();s.dataTime=parsed.dataTime;s.error=null;s.via=res.via;
+      if(parsed.objects)s.objects=parsed.objects;
+      if(key==="straznik")state.straznik=parsed;
+      if(key==="karta")state.karta=parsed;
+    }).catch(function(e){
+      var s=state.sources[key];
+      s.ok=false;
+      s.error=(e&&e.attempts)?e.attempts.join(" | "):((e&&e.message)?e.message:"błąd pobrania");
+      s.via=null;
+    });
+  }
+
+  var cycle=0,refreshing=false;
+  function refresh(){
+    if(refreshing)return Promise.resolve();
+    refreshing=true;cycle++;
+    var jobs=["mapa","neptun","airalerts","karta"].map(fetchSource);
+    if(cycle%2===1||!state.straznik)jobs.push(fetchSource("straznik"));
+    return Promise.all(jobs).then(function(){
+      state.lastFetchAt=Date.now();
+      render();
+    }).then(function(){refreshing=false;},function(){refreshing=false;});
+  }
+  $("refreshBtn").addEventListener("click",function(){cycle=0;refresh();});
+  document.addEventListener("visibilitychange",function(){if(!document.hidden)refresh();});
+
+  function objHtml(c){
+    var t=c.track,det=[];
+    det.push("odległość od Chełma: <strong>"+Math.round(c.distKm)+" km</strong>");
+    if(t.borderKm!=null)det.push("do granicy ok. "+Math.round(t.borderKm)+" km");
+    if(c.heading!=null)det.push("kurs "+Math.round(c.heading)+"°");
+    if(c.speed)det.push("prędkość ok. "+Math.round(c.speed)+" km/h");
+    det.push("meldunek "+fmtAge(c.ageMs)+" ("+fmtTime(c.lastSeen)+")");
+    if(c.fresh&&t.approaching&&t.closestKm!=null){
+      det.push("tor (proste przedłużenie): najbliżej Chełma ok. "+Math.round(t.closestKm)+" km"+(t.etaClosestMin!=null?", za ok. "+Math.round(t.etaClosestMin)+" min":""));
+      if(t.etaBorderMin!=null)det.push("szac. do granicy ok. "+Math.round(t.etaBorderMin)+" min");
+      det.push("margines błędu duży — obiekt może zmienić kurs");
+    }else if(c.fresh&&c.heading!=null){
+      det.push("obecny kurs nie prowadzi w stronę Chełma");
+    }
+    det.push("źródła: "+c.sources.join(", "));
+    return '<div class="obj'+(c.fresh?"":" old")+'"><div class="head"><span>'+esc(kindPl(c.kind))+
+      (c.fresh?(c.confirmed?'<span class="badge conf">POTWIERDZONY</span>':'<span class="badge unconf">NIEPOTWIERDZONY</span>')
+              :'<span class="badge">STARY MELDUNEK</span>')+
+      '</span><span>'+Math.round(c.distKm)+' km</span></div>'+
+      (c.title?'<div class="det">'+esc(c.title)+'</div>':'')+
+      '<div class="det">'+det.join(" · ")+'</div></div>';
+  }
+
+  function render(){
+    var now=Date.now();
+    var all=[];
+    ["mapa","neptun","airalerts"].forEach(function(k){all=all.concat(state.sources[k].objects||[]);});
+    state.clusters=clusterObjects(all,now);
+    var res=computeStatus(state,now);
+    var el=$("status");
+    el.textContent=res.status;
+    el.className=res.status==="SPOKOJNIE"?"st-spokojnie":res.status==="UWAGA"?"st-uwaga":res.status==="ALERT"?"st-alert":"st-brak";
+    $("nearest").textContent=res.fresh.length
+      ?("Najbliższy świeży obiekt: "+Math.round(res.fresh[0].distKm)+" km od Chełma")
+      :"Brak obiektów ze świeżym meldunkiem";
+    $("reasons").innerHTML=res.reasons.map(function(r){return "<li>"+esc(r)+"</li>";}).join("");
+    var okCount=Object.keys(state.sources).filter(function(k){return state.sources[k].ok;}).length;
+    $("updated").textContent="Ostatnia aktualizacja: "+fmtTime(state.lastFetchAt)+" (czas lokalny) · "+fmtAge(now-state.lastFetchAt)+
+      " · źródła "+okCount+"/5 · następne odświeżenie za "+Math.max(0,60-Math.round((now-(state.lastFetchAt||now))/1000))+" s";
+    var warn=$("staleWarn");
+    if(state.lastFetchAt&&now-state.lastFetchAt>3*60*1000){
+      warn.style.display="block";
+      warn.textContent="Dane są starsze niż 3 minuty (ostatnia aktualizacja "+fmtAge(now-state.lastFetchAt)+"). Panel próbuje pobrać świeże dane automatycznie — sprawdź połączenie.";
+    }else warn.style.display="none";
+
+    $("objects").innerHTML=res.fresh.length?res.fresh.slice(0,10).map(objHtml).join(""):'<p class="dim">Brak obiektów ze świeżym meldunkiem.</p>';
+    $("oldObjects").innerHTML=res.old.length?res.old.slice(0,10).map(objHtml).join(""):'<p class="dim">Brak.</p>';
+
+    var sz=state.straznik;
+    if(sz){
+      $("rcb").innerHTML=
+        "<p>"+(sz.rcbActive?'<strong class="bad">Aktywny alert RCB dla woj. lubelskiego</strong>':'<span class="ok">Brak aktywnego alertu RCB dla woj. lubelskiego</span>')+
+        (sz.rcbTime?" · ostatni komunikat "+fmtTime(sz.rcbTime)+" ("+fmtAge(now-sz.rcbTime)+")":"")+"</p>"+
+        (sz.rcbTitle?'<p class="dim">'+esc(sz.rcbTitle)+"</p>":"")+
+        "<p>Punkty Strażnika: powiat chełmski <strong>"+(sz.pktPowiat==null?"—":sz.pktPowiat.toFixed(1))+"</strong> · miasto Chełm <strong>"+
+        (sz.pktMiasto==null?"—":sz.pktMiasto.toFixed(1))+"</strong> <span class=\"dim\">(2+ żółty, 4+ czerwony; źródło nieoficjalne)</span></p>";
+    }
+    var ka=state.karta;
+    if(ka){
+      $("karta").innerHTML=ka.total
+        ?"<p>Aktywne strefy w obwodach przygranicznych (briański, kurski, biełgorodzki, smoleński): <strong>"+ka.total+"</strong>. Źródło nieoficjalne, nie wpływa na status Chełma.</p>"+
+         ka.zones.map(function(z){return '<div class="obj"><div class="head"><span>'+esc(z.region||"")+" — "+esc(z.name||"")+'</span><span>'+esc(z.threat||z.alert||"")+"</span></div></div>";}).join("")
+        :'<p class="dim">Brak aktywnych stref w obwodach przygranicznych. Źródło nieoficjalne, nie wpływa na status Chełma.</p>';
+    }
+    $("sources").innerHTML=Object.keys(SOURCE_NAMES).map(function(k){
+      var s=state.sources[k];
+      return "<tr><td>"+esc(SOURCE_NAMES[k])+"</td><td>"+
+        (s.ok?'<span class="ok">działa</span>'+(s.via==="direct"?' <span class="dim">(direct)</span>':(s.via?' <span class="dim">(przez proxy: '+esc(s.via)+")</span>":"")):
+               '<span class="bad">niedostępne</span>'+(s.error?' <span class="dim">('+esc(s.error)+")</span>":""))+
+        "</td><td>"+(s.fetchedAt?fmtTime(s.fetchedAt)+" ("+fmtAge(now-s.fetchedAt)+")":"—")+"</td></tr>";
+    }).join("");
+
+    if(map&&layer){
+      layer.clearLayers();
+      state.clusters.slice(0,40).forEach(function(c){
+        var color=!c.fresh?"#6e7a88":(c.confirmed?"#f85149":"#e3b341");
+        var rot=c.heading==null?0:c.heading;
+        var icon=L.divIcon({className:"",html:'<div class="arrow" style="color:'+color+';transform:rotate('+rot+'deg)">▲</div>',iconSize:[20,20],iconAnchor:[10,10]});
+        L.marker([c.lat,c.lon],{icon:icon}).addTo(layer)
+          .bindPopup(esc(kindPl(c.kind))+" · "+Math.round(c.distKm)+" km"+(c.fresh?"":" · STARY MELDUNEK")+"<br>źródła: "+c.sources.join(", "));
+        if(c.trail&&c.trail.length>1)L.polyline(c.trail,{color:color,weight:2,opacity:0.7}).addTo(layer);
+      });
+    }
+    var order={"SPOKOJNIE":0,"BRAK DANYCH":1,"UWAGA":2,"ALERT":3};
+    if(prevStatus&&order[res.status]>order[prevStatus]){
+      if(res.status==="ALERT")beep(3);else if(res.status==="UWAGA")beep(2);
+    }
+    prevStatus=res.status;
+  }
+
+  refresh();
+  setInterval(refresh,60000);
+  setInterval(function(){if(state.lastFetchAt)render();},15000);
+})();
+}
+</script>
+</body>
+</html>
