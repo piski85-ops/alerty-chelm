@@ -56,8 +56,8 @@ a{color:var(--blue)}
 <div class="danger"><strong>Źródła nieoficjalne.</strong> Ten panel korzysta z publicznych agregatorów (mapa.ua, NEPTUN, AirAlerts, Strażnik) i <strong>nie zastępuje alertu RCB ani syren alarmowych</strong>. Pozycje obiektów są modelowane z meldunków i mogą być niedokładne lub opóźnione. Reaguj przede wszystkim na alert RCB i sygnały alarmowe.</div>
 
 <div id="fileWarn" class="setup" style="display:none">
-<strong>⚠️ Otwierasz plik bezpośrednio z dysku (<code>file://</code>).</strong> W Chrome panel zwykle działa także tak, ale niektóre przeglądarki i podglądy w aplikacjach blokują pobieranie danych z sieci — jeśli źródła poniżej pokazują „niedostępne”, to właśnie to.<br><br>
-<strong>Co wtedy zrobić:</strong> otwórz plik w Chrome <em>albo</em> wgraj go na darmowy hosting (GitHub Pages, Netlify, Cloudflare Pages), <em>albo</em> uruchom lokalny serwer w folderze z plikiem:<br>
+<strong>⚠️ Otwierasz plik bezpośrednio z dysku (<code>file://</code>).</strong> Przeglądarki domyślnie blokują pobieranie danych z sieci z pliku lokalnego — panel może pokazywać BRAK DANYCH, mimo że źródła działają.<br><br>
+<strong>Co zrobić:</strong> wgraj ten plik na darmowy hosting (GitHub Pages, Netlify, Cloudflare Pages) <em>albo</em> uruchom lokalny serwer w folderze z plikiem:<br>
 <code>python -m http.server 8000</code> i wejdź na <code>http://localhost:8000</code>.
 </div>
 
